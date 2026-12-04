@@ -22,14 +22,48 @@
   <script type="module">
     const form = document.querySelector("form");
     const result = document.querySelector("#result");
+    const message = document.querySelector("#message");
+    const topics = { delivery: "Доставка", pricing: "Стоимость", other: "Другое" };
+    const manual = "Нужен ручной разбор. Автоматически подготовить ответ не удалось. Проверьте исходную заявку и составьте ответ самостоятельно.";
+    let latestRequest = 0;
+    let active;
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
+      const id = ++latestRequest;
+      active?.abort();
+      const text = message.value.trim();
+      result.textContent = "";
+      if (!text) {
+        result.textContent = "Введите текст заявки.";
+        return;
+      }
+      active = new AbortController();
+      const controller = active;
+      const timer = setTimeout(() => controller.abort(), 5000);
+      result.textContent = "Разбираем заявку…";
+      try {
       const reply = await fetch("/api/triage", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: document.querySelector("#message").value }),
+        body: JSON.stringify({ text }),
+        signal: controller.signal,
       });
-      result.textContent = JSON.stringify(await reply.json(), null, 2);
+      const data = await reply.json();
+      if (id !== latestRequest) return;
+      if (reply.status === 400 && data?.status === "invalid_input") {
+        result.textContent = "Введите непустой текст заявки.";
+      } else if (reply.ok && data?.status === "ready"
+          && Object.hasOwn(topics, data.topic)
+          && typeof data.draft === "string" && data.draft.trim()) {
+        result.textContent = `Тема: ${topics[data.topic]}\n\nЧерновик ответа:\n${data.draft.trim()}\n\nПроверьте ответ перед отправкой клиенту.`;
+      } else {
+        result.textContent = manual;
+      }
+      } catch {
+        if (id === latestRequest) result.textContent = manual;
+      } finally {
+        clearTimeout(timer);
+      }
     });
   </script>
 </body>
